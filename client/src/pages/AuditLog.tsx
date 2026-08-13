@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { getAuditLog } from '../api/client';
+import { getAuditLog, exportAuditLogCsv } from '../api/client';
 import type { AuditEntry } from '../api/types';
 
 const ACTION_COLORS: Record<string, string> = {
@@ -10,7 +10,13 @@ const ACTION_COLORS: Record<string, string> = {
   REPORT_CREATE: '#a9d8fb',
   REPORT_UPDATE: '#efb16a',
   REPORT_STATUS_CHANGE: '#d23c3a',
+  EXPORT: '#b9f2c0',
 };
+
+const ACTIONS = [
+  '', 'USER_LOGIN', 'USER_LOGOUT', 'LOGIN_FAILED', 'MFA_FAILED',
+  'REPORT_CREATE', 'REPORT_UPDATE', 'REPORT_STATUS_CHANGE', 'EXPORT',
+];
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleString('en-US', {
@@ -24,25 +30,60 @@ export function AuditLogPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const pageSize = 50;
+
   const [actionFilter, setActionFilter] = useState('');
-  const limit = 50;
+  const [resourceTypeFilter, setResourceTypeFilter] = useState('');
+  const [userIdFilter, setUserIdFilter] = useState('');
+  const [resourceIdFilter, setResourceIdFilter] = useState('');
+  const [dateFromFilter, setDateFromFilter] = useState('');
+  const [dateToFilter, setDateToFilter] = useState('');
 
   const load = useCallback(() => {
     setLoading(true);
-    getAuditLog({ page, limit, action: actionFilter || undefined })
-      .then(r => { setEntries(r.entries); setTotal(r.total); })
+    getAuditLog({
+      page,
+      pageSize,
+      action: actionFilter || undefined,
+      resourceType: resourceTypeFilter || undefined,
+      userId: userIdFilter ? parseInt(userIdFilter, 10) : undefined,
+      resourceId: resourceIdFilter || undefined,
+      dateFrom: dateFromFilter || undefined,
+      dateTo: dateToFilter || undefined,
+    })
+      .then(r => { setEntries(r.data); setTotal(r.total); })
       .catch(() => null)
       .finally(() => setLoading(false));
-  }, [page, actionFilter]);
+  }, [page, pageSize, actionFilter, resourceTypeFilter, userIdFilter, resourceIdFilter, dateFromFilter, dateToFilter]);
 
   useEffect(() => { load(); }, [load]);
 
-  const totalPages = Math.ceil(total / limit);
+  const resetPage = () => setPage(1);
 
-  const ACTIONS = [
-    '', 'USER_LOGIN', 'USER_LOGOUT', 'LOGIN_FAILED', 'MFA_FAILED',
-    'REPORT_CREATE', 'REPORT_UPDATE', 'REPORT_STATUS_CHANGE',
-  ];
+  const clearFilters = () => {
+    setActionFilter('');
+    setResourceTypeFilter('');
+    setUserIdFilter('');
+    setResourceIdFilter('');
+    setDateFromFilter('');
+    setDateToFilter('');
+    setPage(1);
+  };
+
+  const hasFilters = actionFilter || resourceTypeFilter || userIdFilter || resourceIdFilter || dateFromFilter || dateToFilter;
+
+  const handleExport = () => {
+    exportAuditLogCsv({
+      action: actionFilter || undefined,
+      resourceType: resourceTypeFilter || undefined,
+      userId: userIdFilter ? parseInt(userIdFilter, 10) : undefined,
+      resourceId: resourceIdFilter || undefined,
+      dateFrom: dateFromFilter || undefined,
+      dateTo: dateToFilter || undefined,
+    });
+  };
+
+  const totalPages = Math.ceil(total / pageSize);
 
   return (
     <div className="app-main">
@@ -55,6 +96,9 @@ export function AuditLogPage() {
             Append-only record of all system activity — {total} entries
           </p>
         </div>
+        <button className="btn btn--primary" onClick={handleExport}>
+          Export CSV
+        </button>
       </div>
 
       <div style={{ marginBottom: '12px', background: 'rgba(210,60,58,0.08)', border: '1px solid rgba(210,60,58,0.15)', padding: '10px 16px', fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
@@ -62,24 +106,85 @@ export function AuditLogPage() {
         {/* Production: forward to SIEM; enforce immutability at storage layer. */}
       </div>
 
-      {/* Filters */}
-      <div className="card" style={{ marginBottom: '12px', padding: '14px 20px', display: 'flex', gap: '12px', alignItems: 'center' }}>
-        <label style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', flexShrink: 0 }}>
-          Action
-        </label>
-        <select
-          className="form-select"
-          value={actionFilter}
-          onChange={e => { setActionFilter(e.target.value); setPage(1); }}
-          style={{ height: '34px', padding: '0 12px', fontSize: '13px', minWidth: '220px' }}
-        >
-          {ACTIONS.map(a => <option key={a} value={a}>{a || 'All Actions'}</option>)}
-        </select>
-        {actionFilter && (
-          <button className="btn btn--ghost btn--sm" onClick={() => { setActionFilter(''); setPage(1); }}>
-            Clear
-          </button>
-        )}
+      {/* Filter bar */}
+      <div className="card" style={{ marginBottom: '12px', padding: '14px 20px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-end' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>Action</label>
+            <select
+              className="form-select"
+              value={actionFilter}
+              onChange={e => { setActionFilter(e.target.value); resetPage(); }}
+              style={{ height: '34px', padding: '0 12px', fontSize: '13px', minWidth: '200px' }}
+            >
+              {ACTIONS.map(a => <option key={a} value={a}>{a || 'All Actions'}</option>)}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>Resource Type</label>
+            <input
+              className="form-input"
+              type="text"
+              placeholder="e.g. report"
+              value={resourceTypeFilter}
+              onChange={e => { setResourceTypeFilter(e.target.value); resetPage(); }}
+              style={{ height: '34px', padding: '0 10px', fontSize: '13px', width: '140px' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>User ID</label>
+            <input
+              className="form-input"
+              type="number"
+              placeholder="User ID"
+              value={userIdFilter}
+              onChange={e => { setUserIdFilter(e.target.value); resetPage(); }}
+              style={{ height: '34px', padding: '0 10px', fontSize: '13px', width: '100px' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>Resource ID</label>
+            <input
+              className="form-input"
+              type="text"
+              placeholder="e.g. UAP-2025-001"
+              value={resourceIdFilter}
+              onChange={e => { setResourceIdFilter(e.target.value); resetPage(); }}
+              style={{ height: '34px', padding: '0 10px', fontSize: '13px', width: '160px' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>From</label>
+            <input
+              className="form-input"
+              type="date"
+              value={dateFromFilter}
+              onChange={e => { setDateFromFilter(e.target.value); resetPage(); }}
+              style={{ height: '34px', padding: '0 10px', fontSize: '13px', width: '150px' }}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <label style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)' }}>To</label>
+            <input
+              className="form-input"
+              type="date"
+              value={dateToFilter}
+              onChange={e => { setDateToFilter(e.target.value); resetPage(); }}
+              style={{ height: '34px', padding: '0 10px', fontSize: '13px', width: '150px' }}
+            />
+          </div>
+
+          {hasFilters && (
+            <button className="btn btn--ghost btn--sm" onClick={clearFilters} style={{ height: '34px' }}>
+              Clear Filters
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Table */}
@@ -88,7 +193,10 @@ export function AuditLogPage() {
           <div style={{ padding: '64px', textAlign: 'center' }}><span className="spinner" /></div>
         ) : entries.length === 0 ? (
           <div className="empty-state">
-            <div className="empty-state__title">No entries</div>
+            <div className="empty-state__title">No entries match the current filters</div>
+            <div className="empty-state__body">
+              {hasFilters ? 'Adjust or clear the filters above to see results.' : 'No audit log entries have been recorded yet.'}
+            </div>
           </div>
         ) : (
           <>
@@ -96,10 +204,10 @@ export function AuditLogPage() {
               <thead>
                 <tr>
                   <th>Timestamp</th>
-                  <th>User</th>
+                  <th>User ID</th>
                   <th>Action</th>
-                  <th>Resource</th>
-                  <th>Details</th>
+                  <th>Resource Type</th>
+                  <th>Resource ID</th>
                   <th>IP Address</th>
                 </tr>
               </thead>
@@ -109,8 +217,15 @@ export function AuditLogPage() {
                     <td style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
                       {formatDate(e.created_at)}
                     </td>
-                    <td style={{ fontSize: '13px', fontWeight: 500, color: 'rgba(255,255,255,0.75)' }}>
-                      {e.username ?? <span style={{ color: 'rgba(255,255,255,0.25)' }}>—</span>}
+                    <td style={{ fontSize: '13px', fontWeight: 500, color: 'rgba(255,255,255,0.75)', fontFamily: 'monospace' }}>
+                      {e.user_id != null ? (
+                        <>
+                          <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: '12px' }}>{e.user_id}</span>
+                          {e.username && <span style={{ marginLeft: '6px', color: 'rgba(255,255,255,0.6)', fontSize: '12px' }}>({e.username})</span>}
+                        </>
+                      ) : (
+                        <span style={{ color: 'rgba(255,255,255,0.25)' }}>—</span>
+                      )}
                     </td>
                     <td>
                       <span style={{
@@ -123,14 +238,9 @@ export function AuditLogPage() {
                     </td>
                     <td style={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }}>
                       {e.resource_type}
-                      {e.resource_id && (
-                        <span style={{ marginLeft: '6px', color: '#a9d8fb', fontFamily: 'monospace' }}>
-                          {e.resource_id}
-                        </span>
-                      )}
                     </td>
-                    <td style={{ fontSize: '12px', color: 'rgba(255,255,255,0.45)', maxWidth: '260px' }}>
-                      {e.details ?? '—'}
+                    <td style={{ fontSize: '12px', color: '#a9d8fb', fontFamily: 'monospace' }}>
+                      {e.resource_id ?? <span style={{ color: 'rgba(255,255,255,0.25)' }}>—</span>}
                     </td>
                     <td style={{ fontSize: '12px', fontFamily: 'monospace', color: 'rgba(255,255,255,0.3)' }}>
                       {e.ip_address ?? '—'}
@@ -143,7 +253,7 @@ export function AuditLogPage() {
             {totalPages > 1 && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderTop: '1px solid var(--border-subtle)' }}>
                 <span style={{ fontSize: '13px', color: 'rgba(255,255,255,0.4)' }}>
-                  {(page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}
+                  {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}
                 </span>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button className="btn btn--ghost btn--sm" onClick={() => setPage(p => p - 1)} disabled={page === 1}>Previous</button>

@@ -55,7 +55,7 @@ export function NavBar() {
             {user.role === 'Administrator' && (
               <li>
                 <NavLink
-                  to="/audit"
+                  to="/admin/audit-log"
                   className={({ isActive }) => `app-nav__item${isActive ? ' app-nav__item--active' : ''}`}
                 >
                   Audit Log

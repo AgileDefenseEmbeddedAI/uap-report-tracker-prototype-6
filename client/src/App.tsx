@@ -36,7 +36,7 @@ export default function App() {
                       <Route path="/reports/new" element={<NewReportPage />} />
                       <Route path="/reports/:id" element={<ReportDetailPage />} />
                       <Route
-                        path="/audit"
+                        path="/admin/audit-log"
                         element={
                           <ProtectedRoute requiredRole="Administrator">
                             <AuditLogPage />

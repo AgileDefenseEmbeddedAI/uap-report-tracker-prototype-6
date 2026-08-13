@@ -83,8 +83,8 @@ export interface ReportDetailResponse {
 }
 
 export interface AuditResponse {
-  entries: AuditEntry[];
+  data: AuditEntry[];
   total: number;
   page: number;
-  limit: number;
+  pageSize: number;
 }
