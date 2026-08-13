@@ -13,6 +13,9 @@ export interface Report {
   description: string;
   incident_date: string | null;
   location: string | null;
+  agency: string | null;
+  lat_dd: number | null;
+  lng_dd: number | null;
   observed_shape: string | null;
   observed_color: string | null;
   observed_behavior: string | null;
@@ -69,10 +72,10 @@ export interface AuditEntry {
 }
 
 export interface ReportsResponse {
-  reports: Report[];
+  data: Report[];
   total: number;
   page: number;
-  limit: number;
+  pageSize: number;
 }
 
 export interface ReportDetailResponse {

@@ -91,32 +91,71 @@ export const IS_DEMO = isDemo;
 // ---- Reports -------------------------------------------------------------
 
 export async function getReports(params?: {
-  status?: string; classification?: string; q?: string; page?: number; limit?: number;
+  status?: string;
+  classification?: string;
+  q?: string;
+  agency?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  page?: number;
+  pageSize?: number;
 }): Promise<ReportsResponse> {
   if (isDemo) {
     let filtered = [...MOCK_REPORTS];
     if (params?.status) filtered = filtered.filter(r => r.status === params.status);
     if (params?.classification) filtered = filtered.filter(r => r.classification === params.classification);
+    if (params?.agency) {
+      const ag = params.agency.toLowerCase();
+      filtered = filtered.filter(r => r.agency?.toLowerCase().includes(ag) ?? false);
+    }
+    if (params?.dateFrom) {
+      const from = new Date(params.dateFrom).getTime();
+      filtered = filtered.filter(r => r.incident_date ? new Date(r.incident_date).getTime() >= from : false);
+    }
+    if (params?.dateTo) {
+      const to = new Date(params.dateTo).getTime() + 86400000 - 1;
+      filtered = filtered.filter(r => r.incident_date ? new Date(r.incident_date).getTime() <= to : false);
+    }
     if (params?.q) {
       const q = params.q.toLowerCase();
       filtered = filtered.filter(r =>
         r.title.toLowerCase().includes(q) ||
         r.report_number.toLowerCase().includes(q) ||
-        (r.location?.toLowerCase().includes(q) ?? false),
+        r.description.toLowerCase().includes(q),
       );
     }
+    if (params?.lat != null && params?.lng != null && params?.radiusKm != null) {
+      const radiusDeg = params.radiusKm / 111;
+      const cosLat = Math.cos((params.lat * Math.PI) / 180) || 1;
+      filtered = filtered.filter(r => {
+        if (r.lat_dd == null || r.lng_dd == null) return false;
+        return (
+          r.lat_dd >= params.lat! - radiusDeg && r.lat_dd <= params.lat! + radiusDeg &&
+          r.lng_dd >= params.lng! - radiusDeg / cosLat && r.lng_dd <= params.lng! + radiusDeg / cosLat
+        );
+      });
+    }
     const page = params?.page ?? 1;
-    const limit = params?.limit ?? 25;
+    const pageSize = params?.pageSize ?? 25;
     const total = filtered.length;
-    const reports = filtered.slice((page - 1) * limit, page * limit);
-    return { reports, total, page, limit };
+    const data = filtered.slice((page - 1) * pageSize, page * pageSize);
+    return { data, total, page, pageSize };
   }
   const qs = new URLSearchParams();
   if (params?.status) qs.set('status', params.status);
   if (params?.classification) qs.set('classification', params.classification);
+  if (params?.agency) qs.set('agency', params.agency);
   if (params?.q) qs.set('q', params.q);
+  if (params?.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params?.dateTo) qs.set('dateTo', params.dateTo);
+  if (params?.lat != null) qs.set('lat', String(params.lat));
+  if (params?.lng != null) qs.set('lng', String(params.lng));
+  if (params?.radiusKm != null) qs.set('radiusKm', String(params.radiusKm));
   if (params?.page) qs.set('page', String(params.page));
-  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
   return apiFetch(`/reports?${qs}`);
 }
 
