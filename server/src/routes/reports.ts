@@ -12,11 +12,22 @@ router.use(requireAuth);
 router.get('/', [
   query('status').optional().isIn(['Draft', 'Submitted', 'Under Review', 'Closed']),
   query('classification').optional().isIn(['Unclassified', 'CUI', 'Secret', 'Top Secret']),
+  query('dateFrom').optional().isISO8601(),
+  query('dateTo').optional().isISO8601(),
+  query('agency').optional().isString().trim(),
+  query('lat').optional().isFloat({ min: -90, max: 90 }),
+  query('lng').optional().isFloat({ min: -180, max: 180 }),
+  query('radiusKm').optional().isFloat({ min: 0 }),
   query('page').optional().isInt({ min: 1 }),
-  query('limit').optional().isInt({ min: 1, max: 100 }),
+  query('pageSize').optional().isInt({ min: 1, max: 100 }),
 ], (req: Request, res: Response): void => {
+  const t0 = Date.now();
   const db = getDb();
-  const { status, classification, q, page = '1', limit = '25' } = req.query as Record<string, string>;
+  const {
+    status, classification, q, agency,
+    dateFrom, dateTo, lat, lng, radiusKm,
+    page = '1', pageSize = '25',
+  } = req.query as Record<string, string>;
 
   let sql = `
     SELECT r.*,
@@ -37,25 +48,51 @@ router.get('/', [
     sql += ' AND r.classification = ?';
     params.push(classification);
   }
+  if (agency) {
+    sql += ' AND r.agency LIKE ?';
+    params.push(`%${agency}%`);
+  }
+  if (dateFrom) {
+    sql += ' AND DATE(r.incident_date) >= DATE(?)';
+    params.push(dateFrom);
+  }
+  if (dateTo) {
+    sql += ' AND DATE(r.incident_date) <= DATE(?)';
+    params.push(dateTo);
+  }
   if (q) {
-    sql += ' AND (r.title LIKE ? OR r.report_number LIKE ? OR r.location LIKE ?)';
+    sql += ' AND (r.title LIKE ? OR r.report_number LIKE ? OR r.description LIKE ?)';
     const like = `%${q}%`;
     params.push(like, like, like);
   }
+  if (lat && lng && radiusKm) {
+    const latF = parseFloat(lat);
+    const lngF = parseFloat(lng);
+    const radF = parseFloat(radiusKm);
+    const radiusDeg = radF / 111;
+    const cosLat = Math.cos((latF * Math.PI) / 180) || 1;
+    sql += ' AND r.lat_dd BETWEEN ? AND ? AND r.lng_dd BETWEEN ? AND ?';
+    params.push(
+      latF - radiusDeg, latF + radiusDeg,
+      lngF - radiusDeg / cosLat, lngF + radiusDeg / cosLat,
+    );
+  }
 
-  const countSql = `SELECT COUNT(*) as total FROM (${sql}) sub`;
+  const countSql = `SELECT COUNT(*) as total FROM (${sql}) counted`;
   const { total } = db.prepare(countSql).get(...params) as { total: number };
 
   const pageNum = parseInt(page, 10);
-  const limitNum = parseInt(limit, 10);
-  const offset = (pageNum - 1) * limitNum;
+  const pageSizeNum = parseInt(pageSize, 10);
+  const offset = (pageNum - 1) * pageSizeNum;
 
   sql += ' ORDER BY r.created_at DESC LIMIT ? OFFSET ?';
-  params.push(limitNum, offset);
+  params.push(pageSizeNum, offset);
 
-  const reports = db.prepare(sql).all(...params);
+  const data = db.prepare(sql).all(...params);
 
-  res.json({ reports, total, page: pageNum, limit: limitNum });
+  console.log(`[reports] query: ${Date.now() - t0}ms, total=${total}, page=${pageNum}/${Math.ceil(total / pageSizeNum)}`);
+
+  res.json({ data, total, page: pageNum, pageSize: pageSizeNum });
 });
 
 // Get report detail

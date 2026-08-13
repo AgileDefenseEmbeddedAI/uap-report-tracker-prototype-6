@@ -35,8 +35,8 @@ export function DashboardPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    getReports({ limit: 100 })
-      .then(r => setReports(r.reports))
+    getReports({ pageSize: 100 })
+      .then(r => setReports(r.data))
       .catch(() => null)
       .finally(() => setLoading(false));
   }, []);

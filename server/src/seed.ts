@@ -27,6 +27,9 @@ const SEED_REPORTS = [
     duration_seconds: 840,
     status: 'Under Review',
     classification: 'Secret',
+    agency: 'US Navy',
+    lat_dd: 36.82,
+    lng_dd: -76.03,
   },
   {
     report_number: 'UAP-2025-002',
@@ -42,6 +45,9 @@ const SEED_REPORTS = [
     duration_seconds: 120,
     status: 'Closed',
     classification: 'CUI',
+    agency: 'US Army',
+    lat_dd: 35.14,
+    lng_dd: -79.00,
   },
   {
     report_number: 'UAP-2025-003',
@@ -57,11 +63,14 @@ const SEED_REPORTS = [
     duration_seconds: 8,
     status: 'Submitted',
     classification: 'Secret',
+    agency: 'US Air Force',
+    lat_dd: 30.48,
+    lng_dd: -86.53,
   },
   {
     report_number: 'UAP-2025-004',
     title: 'Luminescent Object Reported by Coast Guard Patrol',
-    description: 'USCG patrol vessel observed a luminescent, elongated object hovering approximately 30 ft above sea surface in the restricted maritime zone. Object emitted no heat signature detectable by FLIR. Departed below surface after 6 minutes. No aircraft, submersible, or surface vessel contact in area.',
+    description: 'USCG patrol vessel observed a luminescent, elongated object with pulsating blue-green lights hovering approximately 30 ft above sea surface in the restricted maritime zone. Object emitted no heat signature detectable by FLIR. Departed below surface after 6 minutes. No aircraft, submersible, or surface vessel contact in area.',
     incident_date: '2025-02-19T02:33:00',
     location: 'Atlantic Coast, 34.2°N 75.8°W',
     observed_shape: 'Elongated ovoid',
@@ -72,11 +81,14 @@ const SEED_REPORTS = [
     duration_seconds: 360,
     status: 'Draft',
     classification: 'Unclassified',
+    agency: 'US Coast Guard',
+    lat_dd: 34.2,
+    lng_dd: -75.8,
   },
   {
     report_number: 'UAP-2025-005',
     title: 'Five-Object Formation at Flight Level 300',
-    description: 'Commercial airline crew reported five objects in loose chevron formation at FL300. Objects were described as bright white with no strobes, maintained formation speed of approximately 450 kts for 40 seconds then scattered and disappeared. FAA radar showed no transponder returns.',
+    description: 'Commercial airline crew reported five objects in loose chevron formation at FL300. Objects were described as bright white lights with no visible strobes, maintained formation speed of approximately 450 kts for 40 seconds then scattered and disappeared. FAA radar showed no transponder returns.',
     incident_date: '2025-05-14T18:02:00',
     location: 'Overland, 39.7°N 104.9°W (near Denver ARTCC)',
     observed_shape: 'Disc-like, bright',
@@ -87,6 +99,9 @@ const SEED_REPORTS = [
     duration_seconds: 40,
     status: 'Under Review',
     classification: 'CUI',
+    agency: 'FAA',
+    lat_dd: 39.7,
+    lng_dd: -104.9,
   },
   {
     report_number: 'UAP-2025-006',
@@ -102,6 +117,9 @@ const SEED_REPORTS = [
     duration_seconds: 300,
     status: 'Submitted',
     classification: 'Secret',
+    agency: 'US Navy',
+    lat_dd: 32.7,
+    lng_dd: -120.5,
   },
   {
     report_number: 'UAP-2025-007',
@@ -117,6 +135,9 @@ const SEED_REPORTS = [
     duration_seconds: 1320,
     status: 'Closed',
     classification: 'Top Secret',
+    agency: 'US Navy',
+    lat_dd: 36.9,
+    lng_dd: -74.0,
   },
   {
     report_number: 'UAP-2025-008',
@@ -132,6 +153,9 @@ const SEED_REPORTS = [
     duration_seconds: 180,
     status: 'Under Review',
     classification: 'Top Secret',
+    agency: 'US Space Force',
+    lat_dd: null,
+    lng_dd: null,
   },
   {
     report_number: 'UAP-2025-009',
@@ -147,6 +171,9 @@ const SEED_REPORTS = [
     duration_seconds: 1080,
     status: 'Draft',
     classification: 'Secret',
+    agency: 'US Air Force',
+    lat_dd: null,
+    lng_dd: null,
   },
   {
     report_number: 'UAP-2025-010',
@@ -162,6 +189,9 @@ const SEED_REPORTS = [
     duration_seconds: 240,
     status: 'Submitted',
     classification: 'Top Secret',
+    agency: 'NSA',
+    lat_dd: 39.11,
+    lng_dd: -76.77,
   },
 ];
 
@@ -190,8 +220,9 @@ export async function seedIfEmpty(database: Database.Database): Promise<void> {
       report_number, title, description, incident_date, location,
       observed_shape, observed_color, observed_behavior,
       altitude_ft, speed_kts, duration_seconds,
-      status, classification, submitted_by, assigned_to
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      status, classification, submitted_by, assigned_to,
+      agency, lat_dd, lng_dd
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const reportIds: number[] = [];
@@ -205,6 +236,7 @@ export async function seedIfEmpty(database: Database.Database): Promise<void> {
       r.location ?? null, r.observed_shape ?? null, r.observed_color ?? null,
       r.observed_behavior ?? null, r.altitude_ft ?? null, r.speed_kts ?? null,
       r.duration_seconds ?? null, r.status, r.classification, submitterId, assignedTo,
+      r.agency ?? null, r.lat_dd ?? null, r.lng_dd ?? null,
     );
     reportIds.push(result.lastInsertRowid as number);
   }
