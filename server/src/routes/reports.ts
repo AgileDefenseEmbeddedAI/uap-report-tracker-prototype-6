@@ -1,8 +1,46 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { body, query, validationResult } from 'express-validator';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 import { getDb, writeAudit } from '../db';
 import { requireAuth } from '../middleware/auth';
 import '../types';
+
+const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(process.cwd(), 'uploads');
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg', 'image/png', 'video/mp4', 'application/pdf',
+]);
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 50 * 1024 * 1024, files: 20 },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error(`File type not allowed: ${file.originalname}`));
+    }
+  },
+});
+
+function cleanupFiles(files: Express.Multer.File[]): void {
+  for (const f of files) {
+    try { fs.unlinkSync(f.path); } catch { /* ignore */ }
+  }
+}
 
 const router = Router();
 
@@ -100,63 +138,114 @@ router.get('/:id', (req: Request, res: Response): void => {
   res.json({ report, annotations, links, attachments });
 });
 
-// Create report
-router.post('/', [
-  body('title').trim().notEmpty().isLength({ max: 500 }),
-  body('description').trim().notEmpty(),
-  body('classification').isIn(['Unclassified', 'CUI', 'Secret', 'Top Secret']),
-  body('incident_date').optional({ nullable: true }).isISO8601(),
-  body('location').optional({ nullable: true }).trim(),
-], (req: Request, res: Response): void => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    res.status(400).json({ errors: errors.array() });
-    return;
-  }
+// Create report (multipart/form-data to support file attachments)
+router.post('/',
+  (req: Request, res: Response, next: NextFunction) => {
+    upload.array('attachments', 20)(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        res.status(400).json({ error: `Upload error: ${err.message}` });
+        return;
+      }
+      if (err) {
+        res.status(400).json({ error: err.message });
+        return;
+      }
+      next();
+    });
+  },
+  [
+    body('reporting_officer_id').trim().notEmpty().withMessage('Reporting officer/agent ID is required'),
+    body('reporting_agency').trim().notEmpty().withMessage('Reporting agency is required'),
+    body('title').trim().notEmpty().withMessage('Title is required').isLength({ max: 500 }),
+    body('description').trim().isLength({ min: 20 }).withMessage('Description must be at least 20 characters'),
+    body('classification').isIn(['Unclassified', 'CUI', 'Secret', 'Top Secret']),
+    body('incident_date').optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage('Invalid date/time'),
+    body('location').optional({ nullable: true }).trim(),
+    body('latitude').optional({ nullable: true, checkFalsy: true })
+      .isFloat({ min: -90, max: 90 }).withMessage('Latitude must be between -90 and 90'),
+    body('longitude').optional({ nullable: true, checkFalsy: true })
+      .isFloat({ min: -180, max: 180 }).withMessage('Longitude must be between -180 and 180'),
+  ],
+  (req: Request, res: Response): void => {
+    const files = (req.files as Express.Multer.File[]) ?? [];
 
-  const db = getDb();
-  const userId = req.session!.userId!;
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      cleanupFiles(files);
+      res.status(400).json({ errors: errors.array() });
+      return;
+    }
 
-  // Generate sequential report number
-  const last = db.prepare("SELECT report_number FROM reports ORDER BY id DESC LIMIT 1").get() as
-    { report_number: string } | undefined;
-  let seq = 1;
-  if (last) {
-    const parts = last.report_number.split('-');
-    seq = parseInt(parts[parts.length - 1], 10) + 1;
-  }
-  const year = new Date().getFullYear();
-  const reportNumber = `UAP-${year}-${String(seq).padStart(3, '0')}`;
+    // Check total attachment size
+    const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+    if (totalSize > 50 * 1024 * 1024) {
+      cleanupFiles(files);
+      res.status(400).json({ error: 'Total attachment size exceeds 50 MB' });
+      return;
+    }
 
-  const {
-    title, description, classification, incident_date,
-    location, observed_shape, observed_color, observed_behavior,
-    altitude_ft, speed_kts, duration_seconds,
-  } = req.body as Record<string, string | number | null>;
+    const db = getDb();
+    const userId = req.session!.userId!;
 
-  const result = db.prepare(`
-    INSERT INTO reports (
-      report_number, title, description, classification,
-      incident_date, location, observed_shape, observed_color, observed_behavior,
+    // Generate sequential report number
+    const last = db.prepare('SELECT report_number FROM reports ORDER BY id DESC LIMIT 1').get() as
+      { report_number: string } | undefined;
+    let seq = 1;
+    if (last) {
+      const parts = last.report_number.split('-');
+      seq = parseInt(parts[parts.length - 1], 10) + 1;
+    }
+    const year = new Date().getFullYear();
+    const reportNumber = `UAP-${year}-${String(seq).padStart(3, '0')}`;
+
+    const {
+      title, description, classification, incident_date,
+      location, observed_shape, observed_color, observed_behavior,
       altitude_ft, speed_kts, duration_seconds,
-      status, submitted_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft', ?)
-  `).run(
-    reportNumber, title, description, classification,
-    incident_date ?? null, location ?? null,
-    observed_shape ?? null, observed_color ?? null, observed_behavior ?? null,
-    altitude_ft ?? null, speed_kts ?? null, duration_seconds ?? null,
-    userId,
-  );
+      reporting_officer_id, reporting_agency, latitude, longitude,
+    } = req.body as Record<string, string | null>;
 
-  writeAudit(db, {
-    userId, username: req.session!.username ?? null,
-    action: 'REPORT_CREATE', resourceType: 'report',
-    resourceId: reportNumber, ipAddress: req.ip,
-  });
+    const result = db.prepare(`
+      INSERT INTO reports (
+        report_number, title, description, classification,
+        incident_date, location, observed_shape, observed_color, observed_behavior,
+        altitude_ft, speed_kts, duration_seconds,
+        reporting_officer_id, reporting_agency, latitude, longitude,
+        status, submitted_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Draft', ?)
+    `).run(
+      reportNumber, title, description, classification,
+      incident_date || null, location || null,
+      observed_shape || null, observed_color || null, observed_behavior || null,
+      altitude_ft ? parseInt(String(altitude_ft), 10) : null,
+      speed_kts ? parseInt(String(speed_kts), 10) : null,
+      duration_seconds ? parseInt(String(duration_seconds), 10) : null,
+      reporting_officer_id || null, reporting_agency || null,
+      latitude ? parseFloat(String(latitude)) : null,
+      longitude ? parseFloat(String(longitude)) : null,
+      userId,
+    );
 
-  res.status(201).json({ id: result.lastInsertRowid, report_number: reportNumber });
-});
+    const reportId = result.lastInsertRowid as number;
+
+    // Store attachment records
+    const insertAttachment = db.prepare(`
+      INSERT INTO report_attachments (report_id, filename, original_name, mime_type, size_bytes, uploaded_by)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const f of files) {
+      insertAttachment.run(reportId, f.filename, f.originalname, f.mimetype, f.size, userId);
+    }
+
+    writeAudit(db, {
+      userId, username: req.session!.username ?? null,
+      action: 'REPORT_CREATE', resourceType: 'report',
+      resourceId: reportNumber, ipAddress: req.ip,
+    });
+
+    res.status(201).json({ id: reportId, report_number: reportNumber });
+  }
+);
 
 // Update report (status, assignment, fields)
 router.patch('/:id', [

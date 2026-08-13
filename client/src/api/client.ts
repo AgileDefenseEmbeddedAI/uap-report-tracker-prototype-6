@@ -132,11 +132,24 @@ export async function getReport(id: number | string): Promise<ReportDetailRespon
   return apiFetch(`/reports/${id}`);
 }
 
-export async function createReport(data: Partial<Report>): Promise<{ id: number; report_number: string }> {
+export async function createReport(formData: FormData): Promise<{ id: number; report_number: string }> {
   if (isDemo) {
     return { id: 99, report_number: 'UAP-2026-001' };
   }
-  return apiFetch('/reports', { method: 'POST', body: JSON.stringify(data) });
+  // Send as multipart/form-data — do NOT set Content-Type, let the browser add the boundary.
+  const res = await fetch('/api/v1/reports', {
+    method: 'POST',
+    body: formData,
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { error?: string; errors?: { msg: string; path?: string }[] };
+    throw Object.assign(
+      new Error(body.error || body.errors?.[0]?.msg || `HTTP ${res.status}`),
+      { fieldErrors: body.errors },
+    );
+  }
+  return res.json() as Promise<{ id: number; report_number: string }>;
 }
 
 export async function updateReport(

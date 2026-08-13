@@ -13,12 +13,16 @@ export interface Report {
   description: string;
   incident_date: string | null;
   location: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   observed_shape: string | null;
   observed_color: string | null;
   observed_behavior: string | null;
   altitude_ft: number | null;
   speed_kts: number | null;
   duration_seconds: number | null;
+  reporting_officer_id?: string | null;
+  reporting_agency?: string | null;
   status: 'Draft' | 'Submitted' | 'Under Review' | 'Closed';
   classification: 'Unclassified' | 'CUI' | 'Secret' | 'Top Secret';
   submitted_by: number | null;
