@@ -2,13 +2,12 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 
-const DB_PATH = process.env.DB_PATH || path.join(process.cwd(), 'uap.db');
-
 let db: Database.Database;
 
 export function getDb(): Database.Database {
   if (!db) {
-    db = new Database(DB_PATH);
+    const dbPath = process.env.DB_PATH || path.join(process.cwd(), 'uap.db');
+    db = new Database(dbPath);
     // Enable WAL mode for better concurrent read performance.
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');

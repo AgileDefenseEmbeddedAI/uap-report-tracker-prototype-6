@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { body, query, validationResult } from 'express-validator';
 import { getDb, writeAudit } from '../db';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 import '../types';
 
 const router = Router();
@@ -158,8 +158,8 @@ router.post('/', [
   res.status(201).json({ id: result.lastInsertRowid, report_number: reportNumber });
 });
 
-// Update report (status, assignment, fields)
-router.patch('/:id', [
+// Update report (status, assignment, fields) — Reviewer and Administrator only
+router.patch('/:id', requireRole('Reviewer', 'Administrator'), [
   body('status').optional().isIn(['Draft', 'Submitted', 'Under Review', 'Closed']),
   body('assigned_to').optional({ nullable: true }).isInt(),
   body('title').optional().trim().notEmpty(),
@@ -219,6 +219,30 @@ router.patch('/:id', [
   });
 
   res.json({ status: 'updated' });
+});
+
+// Delete report — Administrator only
+router.delete('/:id', requireRole('Administrator'), (req: Request, res: Response): void => {
+  const db = getDb();
+  const userId = req.session!.userId!;
+
+  const report = db.prepare('SELECT id, report_number FROM reports WHERE id = ?')
+    .get(req.params.id) as { id: number; report_number: string } | undefined;
+
+  if (!report) {
+    res.status(404).json({ error: 'Report not found' });
+    return;
+  }
+
+  db.prepare('DELETE FROM reports WHERE id = ?').run(req.params.id);
+
+  writeAudit(db, {
+    userId, username: req.session!.username ?? null,
+    action: 'REPORT_DELETE', resourceType: 'report',
+    resourceId: report.report_number, ipAddress: req.ip,
+  });
+
+  res.json({ status: 'deleted' });
 });
 
 export default router;

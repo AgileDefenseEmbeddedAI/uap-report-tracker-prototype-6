@@ -11,6 +11,7 @@ import { ReportDetailPage } from './pages/ReportDetail';
 import { NewReportPage } from './pages/NewReport';
 import { AuditLogPage } from './pages/AuditLog';
 import { NotFoundPage } from './pages/NotFound';
+import { ForbiddenPage } from './pages/Forbidden';
 
 export default function App() {
   return (
@@ -43,6 +44,7 @@ export default function App() {
                           </ProtectedRoute>
                         }
                       />
+                      <Route path="/forbidden" element={<ForbiddenPage />} />
                       <Route path="*" element={<NotFoundPage />} />
                     </Routes>
                   </>
