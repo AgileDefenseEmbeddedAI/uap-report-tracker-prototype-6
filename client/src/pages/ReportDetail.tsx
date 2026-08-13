@@ -1,9 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getReport } from '../api/client';
-import type { ReportDetailResponse } from '../api/types';
+import { getReport, updateReportStatus, addAnnotation } from '../api/client';
+import type { ReportDetailResponse, Annotation } from '../api/types';
 import { StatusBadge, ClassBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+
+const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  Draft: ['Submitted'],
+  Submitted: ['Under Review'],
+  'Under Review': ['Escalated', 'Closed'],
+  Escalated: ['Closed'],
+  Closed: [],
+};
 
 function formatDate(iso: string | null) {
   if (!iso) return '—';
@@ -29,13 +37,50 @@ export function ReportDetailPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
 
+  // Status change state
+  const [selectedStatus, setSelectedStatus] = useState('');
+  const [statusAnnotation, setStatusAnnotation] = useState('');
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [statusError, setStatusError] = useState('');
+
+  // Add note state
+  const [noteContent, setNoteContent] = useState('');
+  const [noteLoading, setNoteLoading] = useState(false);
+  const [noteError, setNoteError] = useState('');
+
   useEffect(() => {
     if (!id) return;
     getReport(id)
-      .then(setData)
+      .then(d => { setData(d); setSelectedStatus(''); })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
   }, [id]);
+
+  function handleStatusChange(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !selectedStatus || !data) return;
+    setStatusLoading(true);
+    setStatusError('');
+    updateReportStatus(data.report.id, selectedStatus, statusAnnotation || undefined)
+      .then(() => getReport(id))
+      .then(d => { setData(d); setSelectedStatus(''); setStatusAnnotation(''); })
+      .catch(e => setStatusError(e.message))
+      .finally(() => setStatusLoading(false));
+  }
+
+  function handleAddNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !noteContent.trim() || !data) return;
+    setNoteLoading(true);
+    setNoteError('');
+    addAnnotation(data.report.id, noteContent.trim())
+      .then(newNote => {
+        setData(prev => prev ? { ...prev, annotations: [...prev.annotations, newNote as Annotation] } : prev);
+        setNoteContent('');
+      })
+      .catch(e => setNoteError(e.message))
+      .finally(() => setNoteLoading(false));
+  }
 
   if (loading) return (
     <div className="app-main" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '400px' }}>
@@ -135,13 +180,17 @@ export function ReportDetailPage() {
             </div>
           )}
 
-          {/* Annotation history */}
-          {annotations.length > 0 && (
-            <div className="card">
-              <h2 style={{ fontSize: '13px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '16px' }}>
-                Review History
-              </h2>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
+          {/* Annotation history + add note */}
+          <div className="card">
+            <h2 style={{ fontSize: '13px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '16px' }}>
+              Review History
+            </h2>
+            {annotations.length === 0 ? (
+              <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.3)', marginBottom: '16px' }}>
+                No notes yet.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0', marginBottom: '24px' }}>
                 {annotations.map((a, i) => (
                   <div key={a.id} style={{
                     padding: '16px 0',
@@ -164,8 +213,34 @@ export function ReportDetailPage() {
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+
+            {/* Add note form (all authenticated users) */}
+            <form onSubmit={handleAddNote}>
+              <div style={{ borderTop: annotations.length > 0 ? '1px solid rgba(255,255,255,0.06)' : 'none', paddingTop: annotations.length > 0 ? '20px' : '0' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '8px' }}>
+                  Add Note
+                </label>
+                <textarea
+                  value={noteContent}
+                  onChange={e => setNoteContent(e.target.value)}
+                  placeholder="Add a note to this report..."
+                  rows={3}
+                  style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', padding: '10px 12px', fontSize: '14px', resize: 'vertical', fontFamily: 'inherit' }}
+                />
+                {noteError && <div style={{ color: '#ff7875', fontSize: '13px', marginTop: '6px' }}>{noteError}</div>}
+                <div style={{ marginTop: '8px' }}>
+                  <button
+                    type="submit"
+                    className="btn btn--primary btn--sm"
+                    disabled={noteLoading || !noteContent.trim()}
+                  >
+                    {noteLoading ? 'Saving...' : 'Add Note'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
         </div>
 
         {/* Sidebar */}
@@ -225,17 +300,55 @@ export function ReportDetailPage() {
             )}
           </div>
 
-          {/* Role-based actions placeholder */}
-          {(user?.role === 'Reviewer' || user?.role === 'Administrator') && (
-            <div className="card" style={{ padding: '20px', background: 'rgba(210,60,58,0.06)', border: '1px solid rgba(210,60,58,0.12)' }}>
-              <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '12px' }}>
-                Actions
-              </h2>
-              <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.4)', lineHeight: 1.6 }}>
-                Status transitions and annotation tools are implemented in follow-on issue #3.
+          {/* Status change — Reviewer / Administrator only */}
+          {(user?.role === 'Reviewer' || user?.role === 'Administrator') && (() => {
+            const nextStatuses = ALLOWED_TRANSITIONS[report.status] ?? [];
+            return (
+              <div className="card" style={{ padding: '20px' }}>
+                <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '12px' }}>
+                  Change Status
+                </h2>
+                {nextStatuses.length === 0 ? (
+                  <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.3)' }}>
+                    This report is in a terminal state and cannot be advanced further.
+                  </div>
+                ) : (
+                  <form onSubmit={handleStatusChange}>
+                    <select
+                      value={selectedStatus}
+                      onChange={e => setSelectedStatus(e.target.value)}
+                      style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.15)', color: selectedStatus ? '#fff' : 'rgba(255,255,255,0.4)', padding: '8px 10px', fontSize: '13px', marginBottom: '10px', fontFamily: 'inherit' }}
+                    >
+                      <option value="" style={{ background: '#0b2451' }}>Select next status...</option>
+                      {nextStatuses.map(s => (
+                        <option key={s} value={s} style={{ background: '#0b2451' }}>{s}</option>
+                      ))}
+                    </select>
+                    <textarea
+                      value={statusAnnotation}
+                      onChange={e => setStatusAnnotation(e.target.value)}
+                      placeholder="Optional note (explains reason for transition)"
+                      rows={2}
+                      style={{ width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', padding: '8px 10px', fontSize: '13px', resize: 'vertical', fontFamily: 'inherit', marginBottom: '10px' }}
+                    />
+                    {statusError && (
+                      <div style={{ color: '#ff7875', fontSize: '12px', marginBottom: '8px', lineHeight: 1.5 }}>
+                        {statusError}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      className="btn btn--primary btn--sm"
+                      disabled={statusLoading || !selectedStatus}
+                      style={{ width: '100%' }}
+                    >
+                      {statusLoading ? 'Updating...' : 'Confirm Status Change'}
+                    </button>
+                  </form>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>

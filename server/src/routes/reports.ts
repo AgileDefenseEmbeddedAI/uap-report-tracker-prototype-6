@@ -158,9 +158,116 @@ router.post('/', [
   res.status(201).json({ id: result.lastInsertRowid, report_number: reportNumber });
 });
 
-// Update report (status, assignment, fields)
+// --- Lifecycle state machine ---
+const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  'Draft':        ['Submitted'],
+  'Submitted':    ['Under Review'],
+  'Under Review': ['Escalated', 'Closed'],
+  'Escalated':    ['Closed'],
+  'Closed':       [],
+};
+
+// Status transition endpoint — enforces lifecycle rules
+router.patch('/:id/status', [
+  body('status').isIn(['Draft', 'Submitted', 'Under Review', 'Escalated', 'Closed']),
+  body('annotation').optional().trim(),
+], (req: Request, res: Response): void => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ errors: errors.array() });
+    return;
+  }
+
+  const db = getDb();
+  const userId = req.session!.userId!;
+  const current = db.prepare('SELECT * FROM reports WHERE id = ?').get(req.params.id) as {
+    id: number; status: string; report_number: string;
+  } | undefined;
+
+  if (!current) {
+    res.status(404).json({ error: 'Report not found' });
+    return;
+  }
+
+  const { status, annotation } = req.body as { status: string; annotation?: string };
+
+  if (!ALLOWED_TRANSITIONS[current.status]?.includes(status)) {
+    res.status(422).json({
+      error: `Transition from "${current.status}" to "${status}" is not permitted. Allowed next statuses: ${(ALLOWED_TRANSITIONS[current.status] ?? []).join(', ') || 'none (terminal state)'}`,
+    });
+    return;
+  }
+
+  db.prepare('UPDATE reports SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(status, req.params.id);
+
+  db.prepare(`
+    INSERT INTO report_annotations (report_id, user_id, content, status_change_from, status_change_to)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(
+    req.params.id, userId,
+    annotation || `Status changed: ${current.status} → ${status}`,
+    current.status, status,
+  );
+
+  writeAudit(db, {
+    userId, username: req.session!.username ?? null,
+    action: 'REPORT_STATUS_CHANGE',
+    resourceType: 'report', resourceId: current.report_number,
+    details: JSON.stringify({ old_status: current.status, new_status: status }),
+    ipAddress: req.ip,
+  });
+
+  res.json({ status: 'updated', old_status: current.status, new_status: status });
+});
+
+// Add annotation — never mutates reports.description
+router.post('/:id/annotations', [
+  body('content').trim().notEmpty().withMessage('Annotation content is required'),
+], (req: Request, res: Response): void => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ errors: errors.array() });
+    return;
+  }
+
+  const db = getDb();
+  const userId = req.session!.userId!;
+
+  const report = db.prepare('SELECT id, report_number FROM reports WHERE id = ?')
+    .get(req.params.id) as { id: number; report_number: string } | undefined;
+
+  if (!report) {
+    res.status(404).json({ error: 'Report not found' });
+    return;
+  }
+
+  const { content } = req.body as { content: string };
+
+  const result = db.prepare(`
+    INSERT INTO report_annotations (report_id, user_id, content)
+    VALUES (?, ?, ?)
+  `).run(req.params.id, userId, content);
+
+  const created = db.prepare(`
+    SELECT a.*, u.username FROM report_annotations a
+    JOIN users u ON a.user_id = u.id
+    WHERE a.id = ?
+  `).get(result.lastInsertRowid);
+
+  writeAudit(db, {
+    userId, username: req.session!.username ?? null,
+    action: 'REPORT_ANNOTATION_ADD',
+    resourceType: 'report', resourceId: report.report_number,
+    details: null, ipAddress: req.ip,
+  });
+
+  res.status(201).json(created);
+});
+
+// Update report (assignment, fields — use PATCH /:id/status for status changes)
 router.patch('/:id', [
-  body('status').optional().isIn(['Draft', 'Submitted', 'Under Review', 'Closed']),
+  body('status').optional().isIn(['Draft', 'Submitted', 'Under Review', 'Escalated', 'Closed']),
   body('assigned_to').optional({ nullable: true }).isInt(),
   body('title').optional().trim().notEmpty(),
   body('description').optional().trim().notEmpty(),

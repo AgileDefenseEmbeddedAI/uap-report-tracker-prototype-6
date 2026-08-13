@@ -66,6 +66,7 @@ button { font: inherit; }
 .badge-draft          { background: rgba(255,255,255,0.12); color: rgba(255,255,255,0.7); }
 .badge-submitted      { background: rgba(67,134,195,0.25); color: #a9d8fb; }
 .badge-under-review   { background: rgba(239,177,106,0.25); color: #efb16a; }
+.badge-escalated      { background: rgba(210,60,58,0.25); color: #ff7875; }
 .badge-closed         { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.45); }
 
 /* Classification colors */
