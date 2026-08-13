@@ -162,6 +162,47 @@ export async function getUsers(): Promise<{ users: User[] }> {
   return apiFetch('/users');
 }
 
+// ---- Export --------------------------------------------------------------
+
+async function triggerDownload(url: string, filename: string): Promise<void> {
+  const res = await fetch(url, { credentials: 'include' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { error?: string }).error || `Export failed: HTTP ${res.status}`);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(objectUrl);
+}
+
+export async function exportReport(id: number | string, format: 'pdf' | 'csv'): Promise<void> {
+  if (isDemo) throw new Error('Export is not available in demo mode — no backend server.');
+  await triggerDownload(
+    `/api/v1/reports/${id}/export?format=${format}`,
+    `report-${id}.${format}`,
+  );
+}
+
+export async function exportReports(params: {
+  status?: string; classification?: string; q?: string; format: 'pdf' | 'csv';
+}): Promise<void> {
+  if (isDemo) throw new Error('Export is not available in demo mode — no backend server.');
+  const qs = new URLSearchParams({ format: params.format });
+  if (params.status) qs.set('status', params.status);
+  if (params.classification) qs.set('classification', params.classification);
+  if (params.q) qs.set('q', params.q);
+  await triggerDownload(
+    `/api/v1/reports/export?${qs}`,
+    `uap-reports-export.${params.format}`,
+  );
+}
+
 // ---- Audit log -----------------------------------------------------------
 
 export async function getAuditLog(params?: {

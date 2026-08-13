@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { body, query, validationResult } from 'express-validator';
 import { getDb, writeAudit } from '../db';
 import { requireAuth } from '../middleware/auth';
+import { buildCsv, streamPdf, ReportExportData } from '../exportHelpers';
 import '../types';
 
 const router = Router();
@@ -58,6 +59,85 @@ router.get('/', [
   res.json({ reports, total, page: pageNum, limit: limitNum });
 });
 
+// Bulk export — must be registered before /:id to avoid route conflict
+router.get('/export', [
+  query('format').isIn(['pdf', 'csv']),
+  query('status').optional().isIn(['Draft', 'Submitted', 'Under Review', 'Closed']),
+  query('classification').optional().isIn(['Unclassified', 'CUI', 'Secret', 'Top Secret']),
+], (req: Request, res: Response): void => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ errors: errors.array() });
+    return;
+  }
+
+  const db = getDb();
+  const userId = req.session!.userId!;
+  const username = req.session!.username ?? null;
+  const { format, status, classification, q } = req.query as Record<string, string>;
+
+  let sql = `
+    SELECT r.*,
+           sub.username AS submitter_username,
+           rev.username AS assignee_username
+    FROM reports r
+    LEFT JOIN users sub ON r.submitted_by = sub.id
+    LEFT JOIN users rev ON r.assigned_to = rev.id
+    WHERE 1=1
+  `;
+  const params: (string | number)[] = [];
+
+  if (status) { sql += ' AND r.status = ?'; params.push(status); }
+  if (classification) { sql += ' AND r.classification = ?'; params.push(classification); }
+  if (q) {
+    sql += ' AND (r.title LIKE ? OR r.report_number LIKE ? OR r.location LIKE ?)';
+    const like = `%${q}%`;
+    params.push(like, like, like);
+  }
+
+  sql += ' ORDER BY r.created_at DESC LIMIT 1000';
+
+  const reports = db.prepare(sql).all(...params) as { id: number; [key: string]: unknown }[];
+
+  const records: ReportExportData[] = reports.map(report => {
+    const annotations = db.prepare(`
+      SELECT a.*, u.username FROM report_annotations a
+      JOIN users u ON a.user_id = u.id
+      WHERE a.report_id = ? ORDER BY a.created_at ASC
+    `).all(report.id) as ReportExportData['annotations'];
+
+    const links = db.prepare(`
+      SELECT r.report_number, r.title, r.status
+      FROM report_links rl
+      JOIN reports r ON rl.linked_report_id = r.id
+      WHERE rl.report_id = ?
+    `).all(report.id) as ReportExportData['links'];
+
+    return { report: report as unknown as ReportExportData['report'], annotations, links };
+  });
+
+  const filterSnapshot = JSON.stringify({ status: status || null, classification: classification || null, q: q || null });
+  writeAudit(db, {
+    userId, username,
+    action: 'EXPORT',
+    resourceType: 'report',
+    details: JSON.stringify({ format, scope: 'bulk', count: records.length, filters: filterSnapshot }),
+    ipAddress: req.ip,
+  });
+
+  if (format === 'csv') {
+    const csv = buildCsv(records);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="uap-reports-export.csv"`);
+    res.send(csv);
+    return;
+  }
+
+  // PDF
+  res.setHeader('Content-Disposition', `attachment; filename="uap-reports-export.pdf"`);
+  streamPdf(records, userId, res);
+});
+
 // Get report detail
 router.get('/:id', (req: Request, res: Response): void => {
   const db = getDb();
@@ -98,6 +178,73 @@ router.get('/:id', (req: Request, res: Response): void => {
   `).all(req.params.id);
 
   res.json({ report, annotations, links, attachments });
+});
+
+// Single report export
+router.get('/:id/export', [
+  query('format').isIn(['pdf', 'csv']),
+], (req: Request, res: Response): void => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ errors: errors.array() });
+    return;
+  }
+
+  const db = getDb();
+  const userId = req.session!.userId!;
+  const username = req.session!.username ?? null;
+  const { format } = req.query as { format: string };
+
+  const report = db.prepare(`
+    SELECT r.*,
+           sub.username AS submitter_username,
+           rev.username AS assignee_username
+    FROM reports r
+    LEFT JOIN users sub ON r.submitted_by = sub.id
+    LEFT JOIN users rev ON r.assigned_to = rev.id
+    WHERE r.id = ?
+  `).get(req.params.id) as ReportExportData['report'] | undefined;
+
+  if (!report) {
+    res.status(404).json({ error: 'Report not found' });
+    return;
+  }
+
+  const annotations = db.prepare(`
+    SELECT a.*, u.username FROM report_annotations a
+    JOIN users u ON a.user_id = u.id
+    WHERE a.report_id = ? ORDER BY a.created_at ASC
+  `).all(req.params.id) as ReportExportData['annotations'];
+
+  const links = db.prepare(`
+    SELECT r.report_number, r.title, r.status
+    FROM report_links rl
+    JOIN reports r ON rl.linked_report_id = r.id
+    WHERE rl.report_id = ?
+  `).all(req.params.id) as ReportExportData['links'];
+
+  writeAudit(db, {
+    userId, username,
+    action: 'EXPORT',
+    resourceType: 'report',
+    resourceId: report.report_number,
+    details: JSON.stringify({ format, scope: 'single' }),
+    ipAddress: req.ip,
+  });
+
+  const record: ReportExportData = { report, annotations, links };
+  const slug = report.report_number.replace(/[^A-Z0-9-]/gi, '-').toLowerCase();
+
+  if (format === 'csv') {
+    const csv = buildCsv([record]);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}.csv"`);
+    res.send(csv);
+    return;
+  }
+
+  res.setHeader('Content-Disposition', `attachment; filename="${slug}.pdf"`);
+  streamPdf([record], userId, res);
 });
 
 // Create report
