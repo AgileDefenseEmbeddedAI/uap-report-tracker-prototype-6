@@ -30,7 +30,7 @@ export function createApp(): express.Application {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/reports', reportsRouter);
   app.use('/api/v1/users', usersRouter);
-  app.use('/api/v1/audit', auditRouter);
+  app.use('/api/v1/audit-log', auditRouter);
 
   // Serve static build in production
   if (process.env.NODE_ENV === 'production') {

@@ -165,21 +165,76 @@ export async function getUsers(): Promise<{ users: User[] }> {
 // ---- Audit log -----------------------------------------------------------
 
 export async function getAuditLog(params?: {
-  page?: number; limit?: number; action?: string; resource_type?: string;
+  page?: number;
+  pageSize?: number;
+  action?: string;
+  resourceType?: string;
+  userId?: number;
+  resourceId?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }): Promise<AuditResponse> {
   if (isDemo) {
     const page = params?.page ?? 1;
-    const limit = params?.limit ?? 50;
+    const pageSize = params?.pageSize ?? 50;
     let entries = [...MOCK_AUDIT];
     if (params?.action) entries = entries.filter(e => e.action === params.action);
-    if (params?.resource_type) entries = entries.filter(e => e.resource_type === params.resource_type);
+    if (params?.resourceType) entries = entries.filter(e => e.resource_type === params.resourceType);
+    if (params?.userId) entries = entries.filter(e => e.user_id === params.userId);
+    if (params?.resourceId) entries = entries.filter(e => e.resource_id === params.resourceId);
+    if (params?.dateFrom) entries = entries.filter(e => e.created_at >= params.dateFrom!);
+    if (params?.dateTo) entries = entries.filter(e => e.created_at <= params.dateTo!);
     const total = entries.length;
-    return { entries: entries.slice((page - 1) * limit, page * limit), total, page, limit };
+    return { data: entries.slice((page - 1) * pageSize, page * pageSize), total, page, pageSize };
   }
   const qs = new URLSearchParams();
   if (params?.page) qs.set('page', String(params.page));
-  if (params?.limit) qs.set('limit', String(params.limit));
+  if (params?.pageSize) qs.set('pageSize', String(params.pageSize));
   if (params?.action) qs.set('action', params.action);
-  if (params?.resource_type) qs.set('resource_type', params.resource_type);
-  return apiFetch(`/audit?${qs}`);
+  if (params?.resourceType) qs.set('resourceType', params.resourceType);
+  if (params?.userId) qs.set('userId', String(params.userId));
+  if (params?.resourceId) qs.set('resourceId', params.resourceId);
+  if (params?.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params?.dateTo) qs.set('dateTo', params.dateTo);
+  return apiFetch(`/audit-log?${qs}`);
+}
+
+export function exportAuditLogCsv(params?: {
+  action?: string;
+  resourceType?: string;
+  userId?: number;
+  resourceId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}): void {
+  if (isDemo) {
+    // Build CSV client-side from mock data
+    let entries = [...MOCK_AUDIT];
+    if (params?.action) entries = entries.filter(e => e.action === params.action);
+    if (params?.resourceType) entries = entries.filter(e => e.resource_type === params.resourceType);
+    if (params?.userId) entries = entries.filter(e => e.user_id === params.userId);
+    if (params?.resourceId) entries = entries.filter(e => e.resource_id === params.resourceId);
+    const header = ['id', 'user_id', 'username', 'action', 'resource_type', 'resource_id', 'details', 'ip_address', 'created_at'];
+    const escape = (v: unknown) => {
+      const s = String(v ?? '');
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [header.join(','), ...entries.map(r => header.map(h => escape((r as unknown as Record<string, unknown>)[h])).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'audit-log.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    return;
+  }
+  const qs = new URLSearchParams();
+  if (params?.action) qs.set('action', params.action);
+  if (params?.resourceType) qs.set('resourceType', params.resourceType);
+  if (params?.userId) qs.set('userId', String(params.userId));
+  if (params?.resourceId) qs.set('resourceId', params.resourceId);
+  if (params?.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params?.dateTo) qs.set('dateTo', params.dateTo);
+  window.location.href = `/api/v1/audit-log/export?${qs}`;
 }
