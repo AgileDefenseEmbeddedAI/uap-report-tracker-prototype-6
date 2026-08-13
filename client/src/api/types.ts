@@ -42,10 +42,14 @@ export interface Annotation {
 
 export interface ReportLink {
   id: number;
+  linked_id: number;
   report_number: string;
   title: string;
   status: string;
-  link_type: string;
+  incident_date: string | null;
+  location: string | null;
+  note: string | null;
+  linked_at: string;
 }
 
 export interface Attachment {
@@ -78,7 +82,7 @@ export interface ReportsResponse {
 export interface ReportDetailResponse {
   report: Report;
   annotations: Annotation[];
-  links: ReportLink[];
+  linkedReports: ReportLink[];
   attachments: Attachment[];
 }
 

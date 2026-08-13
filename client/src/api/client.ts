@@ -125,9 +125,9 @@ export async function getReport(id: number | string): Promise<ReportDetailRespon
     const report = MOCK_REPORTS.find(r => r.id === Number(id) || r.report_number === String(id));
     if (!report) throw new Error('Report not found');
     const annotations = MOCK_ANNOTATIONS.filter(a => a.report_id === report.id);
-    const links = report.id === 1 ? MOCK_LINKS : [];
+    const linkedReports = report.id === 1 ? MOCK_LINKS : [];
     const attachments: Attachment[] = [];
-    return { report, annotations, links, attachments };
+    return { report, annotations, linkedReports, attachments };
   }
   return apiFetch(`/reports/${id}`);
 }
@@ -160,6 +160,28 @@ export async function getUsers(): Promise<{ users: User[] }> {
     };
   }
   return apiFetch('/users');
+}
+
+// ---- Report links --------------------------------------------------------
+
+export async function addReportLink(
+  reportId: number | string,
+  relatedReportId: string,
+  note?: string,
+): Promise<void> {
+  if (isDemo) return;
+  await apiFetch(`/reports/${reportId}/links`, {
+    method: 'POST',
+    body: JSON.stringify({ relatedReportId, note: note || null }),
+  });
+}
+
+export async function removeReportLink(
+  reportId: number | string,
+  relatedReportId: number | string,
+): Promise<void> {
+  if (isDemo) return;
+  await apiFetch(`/reports/${reportId}/links/${relatedReportId}`, { method: 'DELETE' });
 }
 
 // ---- Audit log -----------------------------------------------------------
