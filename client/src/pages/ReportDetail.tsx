@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getReport } from '../api/client';
+import { getReport, addReportLink, removeReportLink } from '../api/client';
 import type { ReportDetailResponse } from '../api/types';
 import { StatusBadge, ClassBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -26,16 +26,61 @@ export function ReportDetailPage() {
   const [data, setData] = useState<ReportDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const { user } = useAuth();
   const navigate = useNavigate();
 
+  // Add Link dialog state
+  const [addLinkOpen, setAddLinkOpen] = useState(false);
+  const [addLinkValue, setAddLinkValue] = useState('');
+  const [addLinkNote, setAddLinkNote] = useState('');
+  const [addLinkError, setAddLinkError] = useState('');
+  const [addLinkSaving, setAddLinkSaving] = useState(false);
+
+  // Remove link state
+  const [removingId, setRemovingId] = useState<number | null>(null);
+
   useEffect(() => {
     if (!id) return;
+    setLoading(true);
     getReport(id)
       .then(setData)
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, refreshKey]);
+
+  function refresh() { setRefreshKey(k => k + 1); }
+
+  async function handleAddLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id || !addLinkValue.trim()) return;
+    setAddLinkSaving(true);
+    setAddLinkError('');
+    try {
+      await addReportLink(id, addLinkValue.trim(), addLinkNote.trim() || undefined);
+      setAddLinkOpen(false);
+      setAddLinkValue('');
+      setAddLinkNote('');
+      refresh();
+    } catch (err: unknown) {
+      setAddLinkError((err as Error).message || 'Failed to add link');
+    } finally {
+      setAddLinkSaving(false);
+    }
+  }
+
+  async function handleRemoveLink(linkedId: number) {
+    if (!id) return;
+    setRemovingId(linkedId);
+    try {
+      await removeReportLink(id, linkedId);
+      refresh();
+    } catch (err: unknown) {
+      alert((err as Error).message || 'Failed to remove link');
+    } finally {
+      setRemovingId(null);
+    }
+  }
 
   if (loading) return (
     <div className="app-main" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '400px' }}>
@@ -49,10 +94,80 @@ export function ReportDetailPage() {
     </div>
   );
 
-  const { report, annotations, links, attachments } = data;
+  const { report, annotations, linkedReports, attachments } = data;
+  const canLink = user?.role === 'Reviewer' || user?.role === 'Administrator';
+  const canRemoveLink = user?.role === 'Administrator';
 
   return (
     <div className="app-main">
+      {/* Add Link Modal */}
+      {addLinkOpen && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, zIndex: 200,
+            background: 'rgba(0,0,0,0.72)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}
+          onClick={e => { if (e.target === e.currentTarget) setAddLinkOpen(false); }}
+        >
+          <div style={{
+            background: 'var(--color-navy-deep)',
+            width: '100%', maxWidth: '480px',
+            padding: '32px',
+            border: '1px solid rgba(255,255,255,0.1)',
+          }}>
+            <h2 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '24px', letterSpacing: '0.04em' }}>
+              Add Related Report
+            </h2>
+            <form onSubmit={handleAddLink}>
+              <div className="form-group">
+                <label className="form-label">Report Number or ID</label>
+                <input
+                  className="form-input"
+                  placeholder="e.g. UAP-2025-002 or 2"
+                  value={addLinkValue}
+                  onChange={e => setAddLinkValue(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Note (optional)</label>
+                <textarea
+                  className="form-textarea"
+                  placeholder="Why are these reports related?"
+                  value={addLinkNote}
+                  onChange={e => setAddLinkNote(e.target.value)}
+                  style={{ minHeight: '80px' }}
+                />
+              </div>
+              {addLinkError && (
+                <div style={{ color: '#ff7875', fontSize: '13px', marginBottom: '16px' }}>
+                  {addLinkError}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => { setAddLinkOpen(false); setAddLinkError(''); }}
+                  disabled={addLinkSaving}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn--primary btn--sm"
+                  disabled={addLinkSaving || !addLinkValue.trim()}
+                >
+                  {addLinkSaving ? 'Linking...' : 'Link Report'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Breadcrumb */}
       <div style={{ marginBottom: '24px', fontSize: '13px', color: 'rgba(255,255,255,0.4)' }}>
         <Link to="/reports" style={{ color: 'rgba(255,255,255,0.4)' }}>Reports</Link>
@@ -191,23 +306,71 @@ export function ReportDetailPage() {
             ))}
           </div>
 
-          {/* Linked reports */}
-          {links.length > 0 && (
-            <div className="card" style={{ padding: '20px' }}>
-              <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '12px' }}>
+          {/* Related Reports */}
+          <div className="card" style={{ padding: '20px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+              <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', margin: 0 }}>
                 Related Reports
+                {linkedReports.length > 0 && (
+                  <span style={{ marginLeft: '6px', color: 'rgba(255,255,255,0.25)' }}>
+                    ({linkedReports.length})
+                  </span>
+                )}
               </h2>
-              {links.map(l => (
-                <Link key={l.id} to={`/reports/${l.report_number}`} style={{ display: 'block', padding: '10px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                  <div style={{ fontSize: '12px', color: '#a9d8fb' }} className="text-mono">{l.report_number}</div>
-                  <div style={{ fontSize: '13px', marginTop: '2px', color: 'rgba(255,255,255,0.65)' }}>{l.title}</div>
-                  <StatusBadge status={l.status} />
-                </Link>
-              ))}
+              {canLink && (
+                <button
+                  className="btn btn--ghost btn--sm"
+                  style={{ fontSize: '11px', height: '24px', padding: '0 10px' }}
+                  onClick={() => { setAddLinkOpen(true); setAddLinkError(''); }}
+                >
+                  + Add Link
+                </button>
+              )}
             </div>
-          )}
+            {linkedReports.length === 0 ? (
+              <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.3)', paddingTop: '4px' }}>
+                No related reports.
+              </div>
+            ) : (
+              linkedReports.map(l => (
+                <div key={l.id} style={{
+                  padding: '10px 0',
+                  borderBottom: '1px solid rgba(255,255,255,0.05)',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}>
+                  <Link to={`/reports/${l.linked_id}`} style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '12px', color: '#a9d8fb' }} className="text-mono">{l.report_number}</div>
+                    <div style={{ fontSize: '13px', marginTop: '2px', color: 'rgba(255,255,255,0.65)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {l.title}
+                    </div>
+                    <div style={{ marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <StatusBadge status={l.status} />
+                      {l.note && (
+                        <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.35)', fontStyle: 'italic' }}>
+                          {l.note}
+                        </span>
+                      )}
+                    </div>
+                  </Link>
+                  {canRemoveLink && (
+                    <button
+                      className="btn btn--ghost btn--sm"
+                      style={{ fontSize: '11px', height: '24px', padding: '0 8px', flexShrink: 0, color: 'rgba(210,60,58,0.8)', borderColor: 'rgba(210,60,58,0.25)' }}
+                      disabled={removingId === l.linked_id}
+                      onClick={() => handleRemoveLink(l.linked_id)}
+                    >
+                      {removingId === l.linked_id ? '...' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
 
-          {/* Attachments placeholder */}
+          {/* Attachments */}
           <div className="card" style={{ padding: '20px' }}>
             <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '12px' }}>
               Attachments

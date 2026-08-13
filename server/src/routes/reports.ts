@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { body, query, validationResult } from 'express-validator';
 import { getDb, writeAudit } from '../db';
-import { requireAuth } from '../middleware/auth';
+import { requireAuth, requireRole } from '../middleware/auth';
 import '../types';
 
 const router = Router();
@@ -83,12 +83,24 @@ router.get('/:id', (req: Request, res: Response): void => {
     ORDER BY a.created_at ASC
   `).all(req.params.id);
 
-  const links = db.prepare(`
-    SELECT rl.*, r.report_number, r.title, r.status
+  // Bidirectional: return linked reports visible from either column.
+  const linkedReports = db.prepare(`
+    SELECT
+      rl.id,
+      CASE WHEN rl.report_id_a = ? THEN rl.report_id_b ELSE rl.report_id_a END AS linked_id,
+      r.report_number,
+      r.title,
+      r.status,
+      r.incident_date,
+      r.location,
+      rl.note,
+      rl.linked_at
     FROM report_links rl
-    JOIN reports r ON rl.linked_report_id = r.id
-    WHERE rl.report_id = ?
-  `).all(req.params.id);
+    JOIN reports r
+      ON r.id = CASE WHEN rl.report_id_a = ? THEN rl.report_id_b ELSE rl.report_id_a END
+    WHERE rl.report_id_a = ? OR rl.report_id_b = ?
+    ORDER BY rl.linked_at DESC
+  `).all(req.params.id, req.params.id, req.params.id, req.params.id);
 
   const attachments = db.prepare(`
     SELECT id, original_name, mime_type, size_bytes, uploaded_at
@@ -97,7 +109,7 @@ router.get('/:id', (req: Request, res: Response): void => {
     ORDER BY uploaded_at ASC
   `).all(req.params.id);
 
-  res.json({ report, annotations, links, attachments });
+  res.json({ report, annotations, linkedReports, attachments });
 });
 
 // Create report
@@ -219,6 +231,113 @@ router.patch('/:id', [
   });
 
   res.json({ status: 'updated' });
+});
+
+// Create a report link — Reviewer or Administrator only
+router.post('/:id/links', requireRole('Reviewer', 'Administrator'), [
+  body('relatedReportId').notEmpty().withMessage('relatedReportId is required'),
+  body('note').optional({ nullable: true }).trim().isLength({ max: 500 }),
+], (req: Request, res: Response): void => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json({ errors: errors.array() });
+    return;
+  }
+
+  const db = getDb();
+  const userId = req.session!.userId!;
+  const { relatedReportId, note } = req.body as { relatedReportId: string; note?: string };
+
+  const reportA = db.prepare('SELECT id, report_number FROM reports WHERE id = ?').get(req.params.id) as
+    { id: number; report_number: string } | undefined;
+  if (!reportA) {
+    res.status(404).json({ error: 'Report not found' });
+    return;
+  }
+
+  // Accept report number (e.g. UAP-2025-002) or numeric id
+  const reportB = db.prepare(
+    'SELECT id, report_number FROM reports WHERE id = ? OR report_number = ?'
+  ).get(relatedReportId, relatedReportId) as { id: number; report_number: string } | undefined;
+  if (!reportB) {
+    res.status(404).json({ error: 'Related report not found' });
+    return;
+  }
+
+  if (reportA.id === reportB.id) {
+    res.status(400).json({ error: 'Cannot link a report to itself' });
+    return;
+  }
+
+  // Canonical ordering: always store lower id first
+  const [aId, bId] = reportA.id < reportB.id
+    ? [reportA.id, reportB.id]
+    : [reportB.id, reportA.id];
+
+  const existing = db.prepare(
+    'SELECT id FROM report_links WHERE report_id_a = ? AND report_id_b = ?'
+  ).get(aId, bId);
+  if (existing) {
+    res.status(409).json({ error: 'These reports are already linked' });
+    return;
+  }
+
+  db.prepare(
+    'INSERT INTO report_links (report_id_a, report_id_b, linked_by_user_id, note) VALUES (?, ?, ?, ?)'
+  ).run(aId, bId, userId, note ?? null);
+
+  writeAudit(db, {
+    userId, username: req.session!.username ?? null,
+    action: 'REPORT_LINK_CREATE', resourceType: 'report',
+    resourceId: reportA.report_number,
+    details: `Linked to ${reportB.report_number}`, ipAddress: req.ip,
+  });
+
+  res.status(201).json({ status: 'linked' });
+});
+
+// Remove a report link — Administrator only
+router.delete('/:id/links/:relatedReportId', requireRole('Administrator'), (req: Request, res: Response): void => {
+  const db = getDb();
+  const userId = req.session!.userId!;
+
+  const reportA = db.prepare('SELECT id, report_number FROM reports WHERE id = ?').get(req.params.id) as
+    { id: number; report_number: string } | undefined;
+  if (!reportA) {
+    res.status(404).json({ error: 'Report not found' });
+    return;
+  }
+
+  const reportB = db.prepare(
+    'SELECT id, report_number FROM reports WHERE id = ? OR report_number = ?'
+  ).get(req.params.relatedReportId, req.params.relatedReportId) as
+    { id: number; report_number: string } | undefined;
+  if (!reportB) {
+    res.status(404).json({ error: 'Related report not found' });
+    return;
+  }
+
+  const [aId, bId] = reportA.id < reportB.id
+    ? [reportA.id, reportB.id]
+    : [reportB.id, reportA.id];
+
+  const result = db.prepare(
+    'DELETE FROM report_links WHERE report_id_a = ? AND report_id_b = ?'
+  ).run(aId, bId);
+
+  if (result.changes === 0) {
+    res.status(404).json({ error: 'Link not found' });
+    return;
+  }
+
+  writeAudit(db, {
+    userId, username: req.session!.username ?? null,
+    action: 'REPORT_LINK_DELETE', resourceType: 'report',
+    resourceId: reportA.report_number,
+    details: `Unlinked from ${reportB.report_number}`, ipAddress: req.ip,
+  });
+
+  res.json({ status: 'unlinked' });
 });
 
 export default router;

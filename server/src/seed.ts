@@ -209,16 +209,14 @@ export async function seedIfEmpty(database: Database.Database): Promise<void> {
     reportIds.push(result.lastInsertRowid as number);
   }
 
-  // Pre-link first two reports as related
+  // Pre-link reports 1 and 5 as related (canonical: lower id first)
+  const [linkA, linkB] = reportIds[0] < reportIds[4]
+    ? [reportIds[0], reportIds[4]]
+    : [reportIds[4], reportIds[0]];
   database.prepare(`
-    INSERT OR IGNORE INTO report_links (report_id, linked_report_id, link_type, created_by)
-    VALUES (?, ?, 'related', ?)
-  `).run(reportIds[0], reportIds[4], userIds['reviewer']);
-
-  database.prepare(`
-    INSERT OR IGNORE INTO report_links (report_id, linked_report_id, link_type, created_by)
-    VALUES (?, ?, 'related', ?)
-  `).run(reportIds[4], reportIds[0], userIds['reviewer']);
+    INSERT OR IGNORE INTO report_links (report_id_a, report_id_b, linked_by_user_id, note)
+    VALUES (?, ?, ?, ?)
+  `).run(linkA, linkB, userIds['reviewer'], 'Related formation incidents');
 
   // Seed some audit entries
   const insertAudit = database.prepare(`

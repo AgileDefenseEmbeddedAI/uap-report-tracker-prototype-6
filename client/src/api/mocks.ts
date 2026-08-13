@@ -158,7 +158,17 @@ export const MOCK_ANNOTATIONS: Annotation[] = [
 ];
 
 export const MOCK_LINKS: ReportLink[] = [
-  { id: 1, report_number: 'UAP-2025-005', title: 'Five-Object Formation at Flight Level 300', status: 'Under Review', link_type: 'related' },
+  {
+    id: 1,
+    linked_id: 5,
+    report_number: 'UAP-2025-005',
+    title: 'Five-Object Formation at Flight Level 300',
+    status: 'Under Review',
+    incident_date: '2025-05-14T18:02:00',
+    location: 'Overland, 39.7N 104.9W (near Denver ARTCC)',
+    note: 'Related formation incidents',
+    linked_at: '2025-03-14T10:00:00Z',
+  },
 ];
 
 export const MOCK_AUDIT: AuditEntry[] = [
