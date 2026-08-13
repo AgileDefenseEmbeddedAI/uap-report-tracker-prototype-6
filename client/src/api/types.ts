@@ -19,7 +19,7 @@ export interface Report {
   altitude_ft: number | null;
   speed_kts: number | null;
   duration_seconds: number | null;
-  status: 'Draft' | 'Submitted' | 'Under Review' | 'Closed';
+  status: 'Draft' | 'Submitted' | 'Under Review' | 'Escalated' | 'Closed';
   classification: 'Unclassified' | 'CUI' | 'Secret' | 'Top Secret';
   submitted_by: number | null;
   submitter_username: string | null;

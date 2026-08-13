@@ -4,6 +4,7 @@ const STATUS_CLASS: Record<string, string> = {
   'Draft': 'badge-draft',
   'Submitted': 'badge-submitted',
   'Under Review': 'badge-under-review',
+  'Escalated': 'badge-escalated',
   'Closed': 'badge-closed',
 };
 

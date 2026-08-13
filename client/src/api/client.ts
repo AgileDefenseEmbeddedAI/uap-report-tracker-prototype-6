@@ -147,6 +147,69 @@ export async function updateReport(
   await apiFetch(`/reports/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
 }
 
+export async function updateReportStatus(
+  id: number,
+  status: string,
+  annotation?: string,
+): Promise<{ old_status: string; new_status: string }> {
+  if (isDemo) {
+    const report = MOCK_REPORTS.find(r => r.id === id);
+    if (!report) throw new Error('Report not found');
+    const ALLOWED: Record<string, string[]> = {
+      Draft: ['Submitted'],
+      Submitted: ['Under Review'],
+      'Under Review': ['Escalated', 'Closed'],
+      Escalated: ['Closed'],
+      Closed: [],
+    };
+    const allowed = ALLOWED[report.status] ?? [];
+    if (!allowed.includes(status)) {
+      throw new Error(`Transition from "${report.status}" to "${status}" is not permitted. Allowed next statuses: ${allowed.join(', ') || 'none (terminal state)'}`);
+    }
+    const old_status = report.status;
+    report.status = status as Report['status'];
+    MOCK_ANNOTATIONS.push({
+      id: MOCK_ANNOTATIONS.length + 100,
+      report_id: id,
+      user_id: 1,
+      username: 'admin',
+      content: annotation || `Status changed: ${old_status} → ${status}`,
+      status_change_from: old_status,
+      status_change_to: status,
+      created_at: new Date().toISOString(),
+    });
+    return { old_status, new_status: status };
+  }
+  return apiFetch(`/reports/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status, annotation }),
+  });
+}
+
+export async function addAnnotation(
+  id: number,
+  content: string,
+): Promise<Annotation> {
+  if (isDemo) {
+    const annotation: Annotation = {
+      id: MOCK_ANNOTATIONS.length + 200,
+      report_id: id,
+      user_id: 1,
+      username: 'admin',
+      content,
+      status_change_from: null,
+      status_change_to: null,
+      created_at: new Date().toISOString(),
+    };
+    MOCK_ANNOTATIONS.push(annotation);
+    return annotation;
+  }
+  return apiFetch(`/reports/${id}/annotations`, {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  });
+}
+
 // ---- Users ---------------------------------------------------------------
 
 export async function getUsers(): Promise<{ users: User[] }> {
