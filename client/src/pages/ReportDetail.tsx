@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getReport } from '../api/client';
+import { getReport, exportReport, IS_DEMO } from '../api/client';
 import type { ReportDetailResponse } from '../api/types';
 import { StatusBadge, ClassBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -26,8 +26,23 @@ export function ReportDetailPage() {
   const [data, setData] = useState<ReportDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null);
   const { user } = useAuth();
   const navigate = useNavigate();
+
+  async function handleExport(format: 'pdf' | 'csv') {
+    if (!id) return;
+    setExporting(format);
+    setExportError('');
+    try {
+      await exportReport(id, format);
+    } catch (e) {
+      setExportError((e as Error).message);
+    } finally {
+      setExporting(null);
+    }
+  }
 
   useEffect(() => {
     if (!id) return;
@@ -81,7 +96,32 @@ export function ReportDetailPage() {
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', gap: '8px', flexShrink: 0, alignItems: 'center', flexWrap: 'wrap' }}>
+          {exportError && (
+            <span style={{ fontSize: '12px', color: '#ff7875' }}>{exportError}</span>
+          )}
+          {IS_DEMO ? (
+            <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.3)', fontStyle: 'italic' }}>
+              Export requires live server
+            </span>
+          ) : (
+            <>
+              <button
+                className="btn btn--ghost btn--sm"
+                onClick={() => handleExport('pdf')}
+                disabled={exporting !== null}
+              >
+                {exporting === 'pdf' ? 'Exporting...' : 'Export PDF'}
+              </button>
+              <button
+                className="btn btn--ghost btn--sm"
+                onClick={() => handleExport('csv')}
+                disabled={exporting !== null}
+              >
+                {exporting === 'csv' ? 'Exporting...' : 'Export CSV'}
+              </button>
+            </>
+          )}
           <button className="btn btn--ghost btn--sm" onClick={() => navigate(-1)}>
             Back
           </button>

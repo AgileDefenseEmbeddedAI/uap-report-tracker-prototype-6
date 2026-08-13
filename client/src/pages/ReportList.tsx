@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getReports } from '../api/client';
+import { getReports, exportReports, IS_DEMO } from '../api/client';
 import type { Report } from '../api/types';
 import { StatusBadge, ClassBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
@@ -21,9 +21,23 @@ export function ReportListPage() {
   const [classification, setClassification] = useState('');
   const [q, setQ] = useState('');
   const [searchInput, setSearchInput] = useState('');
+  const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null);
+  const [exportError, setExportError] = useState('');
   const { user } = useAuth();
   const navigate = useNavigate();
   const limit = 25;
+
+  async function handleExport(format: 'pdf' | 'csv') {
+    setExporting(format);
+    setExportError('');
+    try {
+      await exportReports({ status: status || undefined, classification: classification || undefined, q: q || undefined, format });
+    } catch (e) {
+      setExportError((e as Error).message);
+    } finally {
+      setExporting(null);
+    }
+  }
 
   const load = useCallback(() => {
     setLoading(true);
@@ -52,11 +66,40 @@ export function ReportListPage() {
           </h1>
           <p className="page-subtitle">{total} report{total !== 1 ? 's' : ''} on record</p>
         </div>
-        {(user?.role === 'Submitter' || user?.role === 'Administrator') && (
-          <Link to="/reports/new" className="btn btn--primary">
-            + New Report
-          </Link>
-        )}
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {exportError && (
+            <span style={{ fontSize: '12px', color: '#ff7875' }}>{exportError}</span>
+          )}
+          {IS_DEMO ? (
+            <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.3)', fontStyle: 'italic' }}>
+              Export requires live server
+            </span>
+          ) : (
+            <>
+              <button
+                className="btn btn--ghost btn--sm"
+                onClick={() => handleExport('pdf')}
+                disabled={exporting !== null}
+                title="Export current filter results as PDF"
+              >
+                {exporting === 'pdf' ? 'Exporting...' : 'Export PDF'}
+              </button>
+              <button
+                className="btn btn--ghost btn--sm"
+                onClick={() => handleExport('csv')}
+                disabled={exporting !== null}
+                title="Export current filter results as CSV"
+              >
+                {exporting === 'csv' ? 'Exporting...' : 'Export CSV'}
+              </button>
+            </>
+          )}
+          {(user?.role === 'Submitter' || user?.role === 'Administrator') && (
+            <Link to="/reports/new" className="btn btn--primary">
+              + New Report
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Filters */}
