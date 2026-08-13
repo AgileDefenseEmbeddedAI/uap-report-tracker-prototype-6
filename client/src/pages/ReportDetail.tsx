@@ -175,20 +175,24 @@ export function ReportDetailPage() {
             <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '16px' }}>
               Report Info
             </h2>
-            {[
+            {([
               ['Status', <StatusBadge key="s" status={report.status} />],
               ['Classification', <ClassBadge key="c" classification={report.classification} />],
               ['Report Number', <span key="n" className="text-mono" style={{ fontSize: '12px' }}>{report.report_number}</span>],
               ['Submitted By', report.submitter_username ?? '—'],
+              report.reporting_officer_id ? ['Officer / Agent ID', report.reporting_officer_id] : null,
+              report.reporting_agency ? ['Agency', report.reporting_agency] : null,
               ['Assigned To', report.assignee_username ?? '—'],
               ['Created', formatDate(report.created_at)],
               ['Last Updated', formatDate(report.updated_at)],
-            ].map(([label, val]) => (
-              <div key={String(label)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '8px 0', borderBottom: '1px solid rgba(255,255,255,0.05)', gap: '12px' }}>
-                <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', flexShrink: 0 }}>{label}</span>
-                <span style={{ fontSize: '13px', textAlign: 'right' }}>{val}</span>
-              </div>
-            ))}
+            ] as ([string, React.ReactNode] | null)[])
+              .filter((x): x is [string, React.ReactNode] => x !== null)
+              .map(([label, val]) => (
+                <div key={String(label)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '8px 0', borderBottom: '1px solid rgba(255,255,255,0.05)', gap: '12px' }}>
+                  <span style={{ fontSize: '12px', color: 'rgba(255,255,255,0.4)', flexShrink: 0 }}>{label}</span>
+                  <span style={{ fontSize: '13px', textAlign: 'right' }}>{val}</span>
+                </div>
+              ))}
           </div>
 
           {/* Linked reports */}
@@ -207,19 +211,28 @@ export function ReportDetailPage() {
             </div>
           )}
 
-          {/* Attachments placeholder */}
+          {/* Attachments */}
           <div className="card" style={{ padding: '20px' }}>
             <h2 style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: '12px' }}>
               Attachments
             </h2>
             {attachments.length === 0 ? (
               <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.3)' }}>
-                No attachments. Media upload available in follow-on build.
+                No attachments.
               </div>
             ) : (
               attachments.map(a => (
-                <div key={a.id} style={{ fontSize: '13px', padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.65)' }}>
-                  {a.original_name}
+                <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                  <span style={{ color: 'rgba(255,255,255,0.75)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
+                    {a.original_name}
+                  </span>
+                  {a.size_bytes && (
+                    <span style={{ flexShrink: 0, fontSize: '11px', color: 'rgba(255,255,255,0.3)', marginLeft: '8px' }}>
+                      {a.size_bytes < 1048576
+                        ? `${(a.size_bytes / 1024).toFixed(1)} KB`
+                        : `${(a.size_bytes / 1048576).toFixed(1)} MB`}
+                    </span>
+                  )}
                 </div>
               ))
             )}
@@ -232,7 +245,7 @@ export function ReportDetailPage() {
                 Actions
               </h2>
               <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.4)', lineHeight: 1.6 }}>
-                Status transitions and annotation tools are implemented in follow-on issue #3.
+                Status transitions and annotation tools are implemented in follow-on issue #2.
               </div>
             </div>
           )}
