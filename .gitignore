@@ -1,21 +1,12 @@
-# Dependencies
 node_modules/
-.venv/
-venv/
-__pycache__/
-*.pyc
-
-# Build output
 dist/
-build/
-*.egg-info/
-
-# Environment / secrets
+server/dist/
+client/dist/
+*.db
+*.db-shm
+*.db-wal
+uploads/
 .env
-.env.*
-!.env.sample
-
-# OS / editor
+.env.local
 .DS_Store
-.idea/
-.vscode/
+*.log
